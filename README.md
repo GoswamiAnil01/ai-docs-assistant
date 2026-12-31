@@ -9,7 +9,7 @@ Document ingestion, semantic chunk search, and citation-backed Q&A assistant des
 - **DevOps:** Docker Compose, GitHub Actions CI
 
 ## Milestone Roadmap
-- [ ] M1: FastAPI backend scaffold with document chunking utility and in-memory index
+- [x] M1: FastAPI backend scaffold with document chunking utility and in-memory index
 - [ ] M2: Upload endpoint for Markdown/TXT docs + keyword/TF-IDF search with citations
 - [ ] M3: pytest suite covering chunking, upload validation, and citation ranking
 - [ ] M4: Pluggable LLM provider interface (OpenAI API / Hugging Face / offline extractive fallback)
