@@ -42,7 +42,7 @@ def test_ingest_list_search_and_delete() -> None:
     assert hits.status_code == 200
     assert len(hits.json()) == 1
     assert hits.json()[0]["doc_id"] == "guide-1"
-    assert hits.json()[0]["score"] == 2
+    assert hits.json()[0]["score"] > 0
 
     chunks = client.get("/api/documents/guide-1/chunks")
     assert chunks.status_code == 200
@@ -50,3 +50,25 @@ def test_ingest_list_search_and_delete() -> None:
 
     assert client.delete("/api/documents/guide-1").status_code == 204
     assert client.get("/api/documents/guide-1/chunks").status_code == 404
+
+
+def test_upload_markdown_and_reject_bad_ext() -> None:
+    client = TestClient(create_app())
+
+    ok = client.post(
+        "/api/documents/upload",
+        files={"file": ("fastapi_notes.md", b"# FastAPI Notes\nUse Pydantic schemas for validation.", "text/markdown")},
+    )
+    assert ok.status_code == 201
+    assert ok.json()["doc_id"] == "fastapi_notes"
+
+    hits = client.get("/api/search?q=pydantic")
+    assert hits.status_code == 200
+    assert hits.json()[0]["doc_id"] == "fastapi_notes"
+    assert "Pydantic" in hits.json()[0]["snippet"]
+
+    bad = client.post(
+        "/api/documents/upload",
+        files={"file": ("script.exe", b"binary", "application/octet-stream")},
+    )
+    assert bad.status_code == 415

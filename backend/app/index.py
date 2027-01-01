@@ -1,4 +1,6 @@
+import math
 import re
+from collections import Counter
 
 from .chunker import chunk_text
 from .models import DocumentChunk, DocumentIngest, DocumentSummary, SearchHit
@@ -11,7 +13,7 @@ def _tokenize(text: str) -> list[str]:
 
 
 class InMemoryDocIndex:
-    """Simple in-memory chunk index supporting fast keyword-overlap retrieval."""
+    """In-memory chunk index supporting TF-IDF ranked retrieval with citations."""
 
     def __init__(self, chunk_size: int = 500, overlap: int = 80) -> None:
         self.chunk_size = chunk_size
@@ -47,25 +49,44 @@ class InMemoryDocIndex:
         return self._docs.pop(doc_id, None) is not None
 
     def search(self, query: str, limit: int = 5) -> list[SearchHit]:
-        q_tokens = set(_tokenize(query))
+        q_tokens = _tokenize(query)
         if not q_tokens:
             return []
 
+        all_chunks = [c for _title, chunks in self._docs.values() for c in chunks]
+        if not all_chunks:
+            return []
+
+        doc_freq: Counter[str] = Counter()
+        chunk_counters: list[tuple[DocumentChunk, Counter[str], int]] = []
+        for chunk in all_chunks:
+            toks = _tokenize(chunk.text)
+            cnt = Counter(toks)
+            chunk_counters.append((chunk, cnt, max(1, len(toks))))
+            for term in cnt:
+                doc_freq[term] += 1
+
+        total_docs = len(all_chunks)
+        q_set = set(q_tokens)
         hits: list[SearchHit] = []
-        for _title, chunks in self._docs.values():
-            for chunk in chunks:
-                c_tokens = set(_tokenize(chunk.text))
-                overlap_score = len(q_tokens & c_tokens)
-                if overlap_score > 0:
-                    hits.append(
-                        SearchHit(
-                            chunk_id=chunk.chunk_id,
-                            doc_id=chunk.doc_id,
-                            title=chunk.title,
-                            index=chunk.index,
-                            score=overlap_score,
-                            snippet=chunk.text[:240],
-                        )
+        for chunk, cnt, length in chunk_counters:
+            score = 0.0
+            for term in q_set:
+                tf = cnt.get(term, 0)
+                if tf > 0:
+                    idf = math.log((1 + total_docs) / (1 + doc_freq[term])) + 1.0
+                    score += (tf / length) * idf
+            if score > 0:
+                hits.append(
+                    SearchHit(
+                        chunk_id=chunk.chunk_id,
+                        doc_id=chunk.doc_id,
+                        title=chunk.title,
+                        index=chunk.index,
+                        score=round(score, 4),
+                        snippet=chunk.text[:240],
                     )
+                )
+
         hits.sort(key=lambda h: (-h.score, h.doc_id, h.index))
         return hits[:limit]

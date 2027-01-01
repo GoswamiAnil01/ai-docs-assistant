@@ -32,5 +32,5 @@ class SearchHit(BaseModel):
     doc_id: str
     title: str
     index: int
-    score: int
+    score: float
     snippet: str
