@@ -1,4 +1,5 @@
-from fastapi import FastAPI, HTTPException, Query
+from pathlib import Path
+from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 
 from .index import InMemoryDocIndex
 from .models import (
@@ -9,12 +10,15 @@ from .models import (
     SearchHit,
 )
 
+ALLOWED_EXTENSIONS = {".md", ".txt", ".markdown"}
+MAX_UPLOAD_BYTES = 1_000_000  # 1 MB
+
 
 def create_app() -> FastAPI:
     app = FastAPI(
         title="AI Docs Assistant API",
-        version="0.1.0",
-        description="Document chunking, in-memory indexing, and citation search API.",
+        version="0.2.0",
+        description="Document upload, chunking, and TF-IDF citation search API.",
     )
     index = InMemoryDocIndex()
 
@@ -32,6 +36,32 @@ def create_app() -> FastAPI:
             title=payload.title.strip(),
             chunks_indexed=count,
         )
+
+    @app.post("/api/documents/upload", response_model=IngestResponse, status_code=201)
+    async def upload_document(file: UploadFile = File(...)) -> IngestResponse:
+        filename = file.filename or "untitled.txt"
+        ext = Path(filename).suffix.lower()
+        if ext not in ALLOWED_EXTENSIONS:
+            raise HTTPException(
+                status_code=415,
+                detail="Only .md, .markdown, and .txt files are supported",
+            )
+        raw = await file.read()
+        if len(raw) > MAX_UPLOAD_BYTES:
+            raise HTTPException(status_code=413, detail="File exceeds 1 MB limit")
+        try:
+            text = raw.decode("utf-8")
+        except UnicodeDecodeError as exc:
+            raise HTTPException(
+                status_code=400, detail="File must be valid UTF-8 text"
+            ) from exc
+
+        doc_id = Path(filename).stem[:64] or "untitled"
+        title = Path(filename).stem.replace("-", " ").replace("_", " ").title()
+        count = index.ingest(DocumentIngest(doc_id=doc_id, title=title, content=text))
+        if count == 0:
+            raise HTTPException(status_code=400, detail="Uploaded file is empty")
+        return IngestResponse(doc_id=doc_id, title=title, chunks_indexed=count)
 
     @app.get("/api/documents", response_model=list[DocumentSummary])
     def list_documents() -> list[DocumentSummary]:
